@@ -115,7 +115,30 @@ Finished runs are skipped, so the script can be re-run after an interruption. St
 
 ## Related work
 
-Constant-coefficient multiplication with shared subexpressions is a long-standing technique in DSP filter design (e.g. Voronenko & Püschel's Hcub). Fixed-weight networks synthesised directly to logic appear in FPGA work (hls4ml, LogicNets) and in printed-electronics "bespoke" classifiers. Power-of-two and sum-of-powers-of-two quantisation (INQ, APoT) train weights toward shift-friendly values. This project combines a CSD gate-cost proxy and a sharing loss with transformer fine-tuning, and checks the results against real synthesis. A proper literature review has not been done yet.
+The individual pieces all exist; the combination does not appear to (based on a targeted search, not a full review).
+
+**Hardware-aware training for hardwired networks (closest in method).**
+- Xu, Zhang, Schlichtmann & Li, [*Logic Design of Neural Networks for High-Throughput and Low-Power Applications*](https://arxiv.org/abs/2309.10510), ASP-DAC 2024. Embeds fixed weights in ASIC logic. Training forces weights onto the 40–120 values with the smallest synthesised multiplier area (Design Compiler, 45 nm). Small MLPs only.
+- Armeniakos et al., [*Co-Design of Approximate Multilayer Perceptron for Ultra-Resource Constrained Printed Circuits*](https://arxiv.org/abs/2302.14576), IEEE TC 2023. Bespoke printed MLPs, retrained onto coefficients clustered by synthesised multiplier area. Reports 6× lower area at <1% accuracy loss. Tiny MLPs (≤130 MACs). Related: [cross-approximation](https://arxiv.org/abs/2303.08255) and [neural minimisation](https://arxiv.org/abs/2301.11142) of printed MLPs.
+
+Both use a fixed set of allowed values from a synthesised-area lookup. Neither uses a differentiable CSD/adder cost, trains for shared partial sums, or goes beyond small MLPs.
+
+**Hardwired LLMs (closest in target).**
+- Fang Li, [*The Immutable Tensor Architecture*](https://arxiv.org/abs/2511.22889), 2025. Hardwires TinyLlama/Llama-2 weights as CSD shift-add constant multipliers. It estimates 4.85× fewer gates per MAC in theory (1.62× with routing). Training is unchanged, the ASIC numbers are mostly analytical, and no accuracy is measured.
+
+**CSD and multiplierless realisation.**
+- Constant multiplication with shared subexpressions is long-standing in DSP filter design (e.g. Voronenko & Püschel's Hcub). It has been applied after training to tune integer network weights for fewer adders ([Aksoy et al.](https://arxiv.org/abs/2108.02073)).
+- [CAxCNN](https://www.researchgate.net/publication/342823253_CAxCNN_Towards_the_Use_of_Canonic_Sign_Digit_Based_Approximation_for_Hardware-Friendly_Convolutional_Neural_Networks) applies CSD approximation to pretrained CNNs.
+- A [patent](https://patents.google.com/patent/US20190303756A1/en) covers reducing nonzero signed digits during training.
+- Power-of-two quantisation (INQ, APoT) trains weights toward shift-friendly values for general-purpose hardware.
+- hls4ml and LogicNets synthesise small fixed-weight networks onto FPGAs.
+
+**What this project adds:**
+1. a differentiable expected-CSD-digit loss, instead of a restricted value set
+2. a sharing loss tied to the column blocks the hardware can actually share
+3. both applied to a transformer layer, checked against real synthesis
+
+A fair comparison should include the restricted-value-set training from the first two papers as a baseline. That is not yet implemented here.
 
 ## License
 
