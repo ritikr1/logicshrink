@@ -18,16 +18,27 @@ class FakeQuantLinear(nn.Module):
 
     Latent fp weights are trained; the forward pass sees integer levels times a
     per-output-row scale. An optional fixed mask implements pruning.
+
+    allowed: restrict weights to this set of integer levels (restricted-value-set
+    baseline). Each weight snaps to the nearest allowed level, and the scale maps
+    a row's largest |w| to the largest allowed level.
+    tern_scale: ternary only; scale = tern_scale * mean|w|, so the zero threshold
+    is 0.5 * tern_scale * mean|w| (larger -> sparser).
     """
 
     def __init__(self, weight: torch.Tensor, bias: torch.Tensor | None, bits: int,
-                 mask: torch.Tensor | None = None):
+                 mask: torch.Tensor | None = None, allowed: list[int] | None = None,
+                 tern_scale: float = 1.4):
         super().__init__()
         self.bits = bits
         self.L = max_level(bits)
         w = weight.detach().clone().float()
-        if bits == 2:   # TWN-style: threshold ~0.7*mean|w| -> scale ~1.4*mean|w|
-            scale = w.abs().mean(dim=1, keepdim=True) * 1.4
+        if allowed is not None:
+            lv = torch.tensor(sorted(set(allowed)), dtype=torch.float32)
+            assert lv.abs().max() <= self.L, "allowed levels exceed the bit width"
+            scale = w.abs().amax(dim=1, keepdim=True) / lv.abs().max()
+        elif bits == 2:   # TWN-style: default threshold ~0.7*mean|w| -> scale ~1.4*mean|w|
+            scale = w.abs().mean(dim=1, keepdim=True) * tern_scale
         else:
             scale = w.abs().amax(dim=1, keepdim=True) / self.L
         self.weight = nn.Parameter(w)
@@ -36,9 +47,18 @@ class FakeQuantLinear(nn.Module):
         self.register_buffer("mask", mask.float() if mask is not None else torch.ones_like(w))
         self.register_buffer("levels", torch.arange(-self.L, self.L + 1).float())
         self.register_buffer("cost", torch.tensor(csd_cost_table(self.L)).float())
+        if allowed is not None:
+            self.register_buffer("allowed", lv)
+            self.register_buffer("allowed_mid", (lv[1:] + lv[:-1]) / 2)
+        else:
+            self.allowed = None
 
     def int_weight(self) -> torch.Tensor:
-        q = torch.round(self.weight / self.scale).clamp(-self.L, self.L)
+        z = self.weight / self.scale
+        if self.allowed is not None:   # nearest allowed level
+            q = self.allowed[torch.bucketize(z.contiguous(), self.allowed_mid)]
+        else:
+            q = torch.round(z).clamp(-self.L, self.L)
         return q * self.mask
 
     def qweight(self) -> torch.Tensor:

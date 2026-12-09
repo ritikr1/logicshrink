@@ -1,0 +1,7 @@
+target_ppl_c4,Int4 + adder proxy (ours),Allowed-value set (Xu et al.),Int4 + magnitude pruning,Ternary (threshold sweep)
+36.98,unreachable,71.39 ± 7.00 (n=3),unreachable,unreachable
+37.75,25.98 ± 0.45 (n=3),beyond sweep,30.42 ± 0.28 (n=3),unreachable
+38.52,beyond sweep,beyond sweep,25.51 ± 0.32 (n=3),25.58 (n=1)
+39.28,beyond sweep,beyond sweep,20.84 ± 0.21 (n=3),18.73 ± 0.17 (n=3)
+40.05,beyond sweep,beyond sweep,17.83 ± 0.17 (n=3),14.91 ± 0.29 (n=3)
+40.82,beyond sweep,beyond sweep,14.82 ± 0.14 (n=3),beyond sweep

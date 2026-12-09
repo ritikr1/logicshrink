@@ -32,6 +32,8 @@ def _parse_cells(log: str) -> int:
     # Yosys <= 0.4x: "Number of cells:   1234"; newer: "   1234 cells"
     hits = re.findall(r"Number of cells:\s+(\d+)", log) or re.findall(r"^\s*(\d+)\s+cells\s*$", log, re.M)
     if not hits:
+        if "wire bits" in log[log.rfind("=== "):] if "=== " in log else False:
+            return 0   # Yosys >= 0.5x omits the cells line when a design has no cells (e.g. x * 4)
         raise RuntimeError("could not find a cell count in the yosys log")
     return int(hits[-1])
 

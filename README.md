@@ -2,7 +2,7 @@
 
 Train neural-network weights so they synthesise into fewer logic gates once they are hardwired into silicon as constants.
 
-> **Status: exploratory.** The toolchain works end to end, and the first experiment (one GPT-2 MLP block, one seed) is below. The results are suggestive, not established. See [Limitations](#limitations) before citing any number.
+> **Status: exploratory.** The toolchain works end to end. The main experiment (three GPT-2 MLP blocks, three seeds, four methods) is below. See [Limitations](#limitations) before citing any number.
 
 ## The idea
 
@@ -15,33 +15,41 @@ So in fixed-weight hardware, the cost of a layer depends on **which values its w
 
 This project adds a differentiable proxy for each effect to a quantisation-aware fine-tune. It then emits the trained weights as Verilog and counts real gates with Yosys + ABC.
 
-## Results: GPT-2 small, block 6 MLP, seed 0
+## Results: GPT-2 small, three MLP blocks, three seeds
 
-Only block 6's MLP (`c_fc` 768→3072 and `c_proj` 3072→768) is quantised and trained. The rest of the model stays fp32 and frozen. Each fine-tune runs 200 steps of distillation against the original model at lr 1e-3. Gates are Yosys cell counts on 6 sampled 64×64 tiles per run, with the same tile positions for every run.
+The MLPs of blocks 2, 6 and 10 (`c_fc` 768→3072 and `c_proj` 3072→768 each, 14M weights) are quantised and fine-tuned. The rest of the model stays fp32 and frozen. Each fine-tune is 1000 steps of distillation against the original model on C4 (lr 1e-3). Perplexity is measured on held-out C4 validation documents and on WikiText-2 test, which is a different domain. Gates are Yosys cell counts on 12 sampled 64×64 tiles per run, with the same tiles for every run. Every number is the mean over seeds 0, 1 and 2.
 
-![Gates per weight vs perplexity](results/runs_s0/gates_vs_ppl.png)
+Four methods are compared, each swept along one knob:
 
-| Run | What it is | Perplexity | Gates / weight |
-|---|---|---|---|
-| `ptq_int4` | round to int4, no training | 48.06 | 44.8 |
-| `csdround_int4` | round to the nearby level with fewer CSD digits, no training | 48.12 | 36.8 |
-| `qat_int4` | int4 fine-tune (main baseline) | 45.13 | 44.8 |
-| `proxy_int4_lam1` | + adder proxy, λ=1 | 45.24 | 38.4 |
-| `proxy_int4_lam3` | + adder proxy, λ=3 | 45.52 | 32.9 |
-| **`proxy_int4_lam10`** | + adder proxy, λ=10 | **45.96** | **27.6** |
-| `qat_int4_prune50` | int4 fine-tune with 50% magnitude pruning | 45.99 | 31.8 |
-| `qat_ternary` | ternary fine-tune | 46.15 | 26.2 |
-| `proxy_cb30_k4` | + adder proxy + strong 4-wide sharing loss | 47.37 | 40.0 |
+- **Int4 + adder proxy (ours):** int4 fine-tune with λ × expected CSD digits per weight, λ ∈ {0, 0.3, 1, 3, 10}.
+- **Allowed-value set** (the approach of Xu et al. 2024 and Armeniakos et al. 2023): weights restricted to 0 and the k cheapest ±int8 constants by synthesised multiplier area ([`const_area_int8.json`](results/const_area_int8.json)), k ∈ {7, 15, 31}.
+- **Int4 + magnitude pruning:** 30–85% of weights set to zero.
+- **Ternary:** {−1, 0, +1} × scale, threshold swept.
 
-Full table, including all 18 runs: [`results/runs_s0/summary.csv`](results/runs_s0/summary.csv). The fp32 model scores 47.25. Every fine-tuned run beats it because of a test-set confound (see [Limitations](#limitations)), so compare runs with each other only.
+![Gates per weight vs perplexity, 3 seeds](results/v2/gates_vs_ppl_seeds.png)
 
-**What it shows so far:**
+**Gates per weight at matched C4 perplexity** (mean ± sd over 3 seeds; from [`matched_ppl_c4.csv`](results/v2/matched_ppl_c4.csv)):
 
-- **The adder proxy gives a smooth trade-off between accuracy and gates.** Raising λ took gates from 44.8 to 27.6 per weight (−38%) for +0.8 perplexity.
-- **At matched perplexity, it needs about 13% fewer gates than 50% pruning** (27.6 vs 31.8 at about 46.0). This is one seed, so treat it as a hypothesis.
-- **It roughly ties ternary, but does not beat it.** Ternary uses 5% fewer gates at 0.19 worse perplexity, which is within likely noise.
-- **The sharing loss did not produce useful 8-wide sharing.** At 4 wide it did create sharing (`proxy_cb30_k4`), but cost 2.2 perplexity.
-- **Ternary weights share well at 4 wide without being trained to.** Counting adders over whole matrices in 256-row strips ([`full_matrix_adders.csv`](results/runs_s0/full_matrix_adders.csv)), 4-wide sharing cuts ternary from 0.57 to **0.31 adders/weight**. Int4 runs only fall by about 8%. This is not yet synthesised and is the most exposed to wiring cost. It is the most promising lead for future work.
+| Target C4 perplexity | Adder proxy (ours) | Pruning | Ternary | Allowed-value set |
+|---|---|---|---|---|
+| 36.98 | not reached | not reached | not reached | 71.4 ± 7.0 |
+| 37.75 | **26.0 ± 0.5** | 30.4 ± 0.3 | not reached | beyond sweep |
+| 38.52 | beyond sweep | 25.5 ± 0.3 | 25.6 (1 seed) | beyond sweep |
+| 39.28 | beyond sweep | 20.8 ± 0.2 | **18.7 ± 0.2** | beyond sweep |
+
+"Beyond sweep" means the method's least accurate run is still more accurate than the target, so that point was not measured. For reference: fp32 scores 36.16 on C4, int4 rounding without training 37.59 at 44.1 gates/weight, and int4 fine-tuning 37.25 at 44.4. Per-run means and spreads: [`runs_mean_sd.csv`](results/v2/runs_mean_sd.csv).
+
+**What it shows:**
+
+- **Near int4 accuracy, the adder proxy needs about 15% fewer gates than pruning** (26.0 vs 30.4 at C4 perplexity 37.75). Seed-to-seed spread is under 0.5 gates/weight and under 0.15 perplexity, so the gap is well outside the noise. WikiText-2 shows the same ordering ([`matched_ppl.csv`](results/v2/matched_ppl.csv)).
+- **Ternary cannot reach that accuracy.** Its best run is 38.6.
+- **Lower down, ternary and heavy pruning win.** Below about 38.5 perplexity they reach fewer gates than any proxy run so far. The proxy sweep stops at λ=10 (37.9); larger λ is untested.
+- **The allowed-value set is the most accurate but the most expensive.** Its int8 constants need wider adders, so even k=7 (only powers of two) costs 50 gates/weight. An int4 allowed-value set would be a fairer comparison and is not yet run.
+- **Fine-tuning on C4 makes WikiText perplexity worse for every method** (int4 rounding 49.6, int4 fine-tune 52.3, fp32 47.25). That is fine for comparing methods, but it shows the fine-tune moves the model toward its training data.
+
+### First experiment (v1): one block, one seed
+
+[`results/runs_s0`](results/runs_s0/summary.csv) has the earlier run: block 6 only, 200 steps on WikiText-2 train, evaluated on WikiText-2 test. There λ=10 needed 13% fewer gates than 50% pruning at matched perplexity and roughly tied ternary. Because train and test came from the same dataset, every fine-tuned run beat fp32. 4-wide sharing on ternary weights cut whole-matrix adders from 0.57 to 0.31 per weight ([`full_matrix_adders.csv`](results/runs_s0/full_matrix_adders.csv)); this is not yet synthesised. Reproduce with `./run_v1.sh`.
 
 ### Proxy calibration
 
@@ -56,8 +64,8 @@ Each adder costs about **50 cells**. On matrices built to share, sharing cut add
 
 ## Limitations
 
-- **One seed, one block, small gaps.** Perplexity differences under about 0.2 are probably noise. Run `SEED=1 ./run_all.sh` and `SEED=2 ./run_all.sh` before trusting any ranking.
-- **Test-set confound.** Fine-tuning uses WikiText-2 train and evaluation uses WikiText-2 test. The block adapts to the domain, so every fine-tuned run beats the fp32 model.
+- **Three seeds, three blocks, one model.** The seed spread is small, but this is still GPT-2 small, and only 3 of its 12 MLPs are quantised.
+- **Narrow win.** The proxy beats pruning only near int4 accuracy. Larger λ and an int4 allowed-value set are still needed to compare across the whole range.
 - **Gate count is not chip area.** No place-and-route was done, so wiring, fan-out of shared sums, timing (outputs are deep combinational adder trees with no pipelining) and power are all unmeasured.
 - **Light logic optimisation.** ABC runs a plain `strash; map`. Its default optimisation script took more than 30 minutes per 32×32 tile. The counts are good for comparing runs but are not the best achievable.
 - **Tiles, not the model.** Synthesis covers sampled 64×64 tiles. Sharing within a tile is limited by its 64 rows.
@@ -66,11 +74,10 @@ Each adder costs about **50 cells**. On matrices built to share, sharing cut add
 
 ## Next steps
 
-1. Run 3 seeds of `proxy_int4_lam10`, `qat_int4_prune50` and `qat_ternary`, and report error bars.
-2. Evaluate on held-out data from a different dataset.
-3. Synthesise ternary with 4-wide sharing, and combine it with the adder proxy.
-4. Switch to an edge-sized model (e.g. keyword spotting) and synthesise the whole model.
-5. Run place-and-route on real PDKs (OpenLane + SkyWater 130) for area, timing and power. Compare against an SRAM + MAC baseline.
+1. Extend the proxy sweep to λ = 30 and 100, and add an int4 allowed-value-set baseline.
+2. Synthesise ternary with 4-wide sharing, and combine it with the adder proxy.
+3. Switch to an edge-sized model (e.g. keyword spotting) and synthesise the whole model.
+4. Run place-and-route on real PDKs (OpenLane + SkyWater 130) for area, timing and power. Compare against an SRAM + MAC baseline.
 
 ## Setup (macOS)
 
@@ -86,20 +93,23 @@ Training uses Apple-silicon GPUs (MPS) or CUDA when available.
 ## Reproduce
 
 ```bash
-./run_all.sh                    # seed 0, 200 steps, lr 1e-3 -> runs_s0/, results/runs_s0/
-SEED=1 ./run_all.sh             # another seed -> runs_s1/, results/runs_s1/
-STEPS=600 NT=6 ./run_all.sh     # longer training, more tiles
+./run_all.sh                          # v2: seeds 0 1 2, 1000 steps -> runs_v2_s*/, results/runs_v2_s*/, results/v2/
+SEEDS="0" STEPS=200 ./run_all.sh      # quicker single-seed pass
+./run_v1.sh                           # v1: block 6, WikiText, one seed -> runs_s0/
 ```
+
+The full v2 batch takes about 11 hours on an M5 Pro. Datasets are downloaded and tokenised once into `.cache/`. The constant-multiplier areas for the allowed-value set come from `python -m logicshrink.constcost` (run automatically if missing).
 
 Finished runs are skipped, so the script can be re-run after an interruption. Step by step:
 
 | Step | Command | Output |
 |---|---|---|
 | 0. Calibrate the proxy against Yosys | `python scripts/calibrate_proxy.py` | `results/calibration/` |
-| 1. Quantise / fine-tune one block | `python scripts/train_layer.py --name proxy_int4 --bits 4 --lam 3` | `runs_s0/<name>/weights.npz`, `metrics.json` |
+| 1. Quantise / fine-tune blocks | `python scripts/train_layer.py --name proxy_int4 --layers 2,6,10 --bits 4 --lam 3` | `runs_s0/<name>/weights.npz`, `metrics.json` |
 | 2. Emit + synthesise sampled tiles | `python scripts/synth_tiles.py runs_s0/*` | `runs_s0/<name>/synth.json` |
 | 3. Table + plot | `python scripts/report.py runs_s0/* --out results/runs_s0` | `summary.csv`, `gates_vs_ppl.png` |
-| 4. Whole-matrix adder counts | `python scripts/full_adders.py runs_s0/* --out results/runs_s0/full_matrix_adders.csv` | adders at chunk 8 and 4 |
+| 4. Combine seeds, matched perplexity | `python scripts/aggregate.py runs_v2_s* --out results/v2` | `matched_ppl_c4.csv`, `gates_vs_ppl_seeds.png` |
+| 5. Whole-matrix adder counts | `python scripts/full_adders.py runs_s0/* --out results/runs_s0/full_matrix_adders.csv` | adders at chunk 8 and 4 |
 
 **Do step 0 first.** If either rank correlation falls below 0.9, the script warns you, and training would optimise the wrong thing.
 
@@ -111,6 +121,7 @@ Finished runs are skipped, so the script can be re-run after an interruption. St
   - `adder_proxy`: expected CSD digits per weight under a soft (softmax) assignment to integer levels, so it is differentiable.
   - `ChunkCodebook`: a VQ-style loss that pulls k-wide row chunks toward shared integer patterns. Each column block has its own codebook, because hardware can only share a sum between rows that read the same inputs.
 - [`logicshrink/tile.py`](logicshrink/tile.py): converts an integer tile to an adder-graph IR, with optional chunk sharing, and emits it as Verilog (`assign y3 = x0 - (x2 <<< 1) + p7 ...`). The tests re-evaluate the emitted Verilog and check it equals `W @ x` exactly.
+- [`logicshrink/constcost.py`](logicshrink/constcost.py): synthesised area of `x * c` for every int8 constant, used to pick the allowed-value set.
 - [`logicshrink/synth.py`](logicshrink/synth.py): `synth -flatten -noabc; abc -g <simple gates> -script +strash;map; stat`, plus a parser for the cell count.
 
 ## Related work
@@ -138,7 +149,7 @@ Both use a fixed set of allowed values from a synthesised-area lookup. Neither u
 2. a sharing loss tied to the column blocks the hardware can actually share
 3. both applied to a transformer layer, checked against real synthesis
 
-A fair comparison should include the restricted-value-set training from the first two papers as a baseline. That is not yet implemented here.
+The restricted-value-set training from the first two papers is included as a baseline (int8 levels only so far).
 
 ## License
 

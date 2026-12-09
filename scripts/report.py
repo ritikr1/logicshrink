@@ -24,6 +24,7 @@ def main():
         s = json.loads((run / "synth.json").read_text())["summary"]
         rows.append(dict(run=run.name, bits=m["bits"], steps=m["steps"], lam=m["lam"], cb=m["cb"],
                          prune=m["prune"], ppl_fp=round(m["ppl_fp"], 3), ppl=round(m["ppl"], 3),
+                         ppl_c4=round(m.get("ppl_c4", float("nan")), 3),
                          density=round(m["density"], 3), csd_per_w=round(m["csd_per_weight"], 3),
                          adders_per_w_flat=round(s["adders_per_w_flat"], 3),
                          adders_per_w_cse=round(s["adders_per_w_cse"], 3),
@@ -97,7 +98,7 @@ def plot(rows, out):
     ax.set_xlabel("WikiText-2 perplexity (lower is better)", color=ink)
     ax.set_ylabel("Logic cells per weight, Yosys (lower is better)" if ykey.startswith("cells")
                   else "Adders per weight (lower is better)", color=ink)
-    ax.set_title("Gates per weight vs accuracy: one GPT-2 MLP block, one seed", color=ink, loc="left")
+    ax.set_title("Gates per weight vs accuracy (single seed)", color=ink, loc="left")
     ax.grid(color=grid, lw=0.8); ax.set_axisbelow(True)
     ax.spines[["top", "right"]].set_visible(False)
     ax.spines[["left", "bottom"]].set_color(muted); ax.tick_params(colors=muted)

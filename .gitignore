@@ -6,3 +6,4 @@ __pycache__/
 # training runs: weights (~1.6 MB/run) and per-run synthesis JSON; regenerate with run_all.sh
 /runs*/
 # results/ is committed: summary tables, plot, calibration
+.cache/
