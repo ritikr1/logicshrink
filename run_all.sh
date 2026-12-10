@@ -41,10 +41,11 @@ for SEED in $SEEDS; do
 
   echo "== seed $SEED: ours (adder proxy sweep; lam=0 is qat_int4)"
   T --name qat_int4 --bits 4 --steps "$STEPS"
-  for LAM in 0.3 1 3 10; do T --name "proxy_int4_lam$LAM" --bits 4 --steps "$STEPS" --lam "$LAM"; done
+  for LAM in 0.3 1 3 10 30 100; do T --name "proxy_int4_lam$LAM" --bits 4 --steps "$STEPS" --lam "$LAM"; done
 
   echo "== seed $SEED: restricted value set (Xu et al. 2024 style), int8 levels ranked by synthesised area"
   for K in 7 15 31; do T --name "allowed_k$K" --bits 8 --steps "$STEPS" --allowed-k "$K"; done
+  for K in 3 5 6; do T --name "allowed4_k$K" --bits 4 --steps "$STEPS" --allowed-k "$K"; done   # k=7 is qat_int4
 
   echo "== seed $SEED: magnitude pruning sweep"
   for P in 0.3 0.5 0.7 0.85; do T --name "qat_int4_prune$P" --bits 4 --steps "$STEPS" --prune "$P"; done

@@ -1,7 +1,7 @@
-target_ppl_c4,Int4 + adder proxy (ours),Allowed-value set (Xu et al.),Int4 + magnitude pruning,Ternary (threshold sweep)
-36.98,unreachable,71.39 ± 7.00 (n=3),unreachable,unreachable
-37.75,25.98 ± 0.45 (n=3),beyond sweep,30.42 ± 0.28 (n=3),unreachable
-38.52,beyond sweep,beyond sweep,25.51 ± 0.32 (n=3),25.58 (n=1)
-39.28,beyond sweep,beyond sweep,20.84 ± 0.21 (n=3),18.73 ± 0.17 (n=3)
-40.05,beyond sweep,beyond sweep,17.83 ± 0.17 (n=3),14.91 ± 0.29 (n=3)
-40.82,beyond sweep,beyond sweep,14.82 ± 0.14 (n=3),beyond sweep
+target_ppl_c4,Int4 + adder proxy (ours),"Allowed-value set, int8 (Xu et al.)","Allowed-value set, int4",Int4 + magnitude pruning,Ternary (threshold sweep)
+37.01,unreachable,68.15 ± 6.16 (n=3),unreachable,40.31 (n=1),unreachable
+37.48,29.66 ± 0.57 (n=3),beyond sweep,35.45 ± 1.23 (n=3),33.03 ± 0.55 (n=3),unreachable
+37.96,23.83 ± 0.36 (n=3),beyond sweep,beyond sweep,29.08 ± 0.29 (n=3),unreachable
+38.43,20.09 ± 0.51 (n=3),beyond sweep,beyond sweep,26.08 ± 0.31 (n=3),unreachable
+38.9,17.68 ± 0.34 (n=3),beyond sweep,beyond sweep,23.09 ± 0.34 (n=3),22.11 ± 0.80 (n=3)
+39.37,beyond sweep,beyond sweep,beyond sweep,20.49 ± 0.21 (n=3),18.28 ± 0.18 (n=3)

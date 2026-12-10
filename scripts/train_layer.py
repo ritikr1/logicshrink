@@ -14,7 +14,7 @@ Examples (all write <out>/<name>/weights.npz + metrics.json):
     adder proxy                --bits 4 --lam 3
     magnitude pruning          --bits 4 --prune 0.5
     ternary                    --bits 2 --tern-scale 1.4
-    restricted value set       --bits 8 --allowed-k 15     (Xu et al. 2024 baseline)
+    restricted value set       --bits 8 --allowed-k 15     (Xu et al. 2024 baseline; also --bits 4)
     no training                --bits 4 --steps 0 [--csd-round 0.25]
 """
 from __future__ import annotations
@@ -143,13 +143,14 @@ def main():
     ap.add_argument("--prune", type=float, default=0.0)
     ap.add_argument("--tern-scale", type=float, default=1.4, help="ternary scale = this * mean|w|")
     ap.add_argument("--allowed-k", type=int, default=0,
-                    help="restrict to 0 and the k cheapest +/- constants by synthesised area (needs --bits 8)")
+                    help="restrict to 0 and the k cheapest +/- constants (within --bits) by synthesised area")
     ap.add_argument("--csd-round", type=float, default=None, help="training-free CSD rounding tolerance")
     ap.add_argument("--train-data", default="c4", choices=["c4", "wikitext"])
     ap.add_argument("--train-tokens", type=int, default=2_000_000)
     ap.add_argument("--eval-windows", type=int, default=80)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--out", default="runs")
     a = ap.parse_args()
     if a.lam > 0 and a.bits == 8:
@@ -164,7 +165,10 @@ def main():
     for p in list(teacher.parameters()) + list(student.parameters()):
         p.requires_grad_(False)
 
-    allowed = cheapest_levels(load_const_costs(CONST_COSTS), a.allowed_k) if a.allowed_k else None
+    allowed = None
+    if a.allowed_k:   # only constants representable at --bits (int4: |c| <= 7, int8: |c| <= 127)
+        costs = {c: v for c, v in load_const_costs(CONST_COSTS).items() if c <= 2 ** (a.bits - 1) - 1}
+        allowed = cheapest_levels(costs, a.allowed_k)
     layers = [int(x) for x in a.layers.split(",")]
     fqs = {}
     for li in layers:
@@ -208,7 +212,7 @@ def main():
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step(); sched.step()
-            if step % 100 == 0 or step == a.steps - 1:
+            if step % a.log_every == 0 or step == a.steps - 1:
                 hard = np.mean([csd_cost(fq.int_weight().detach().cpu().numpy().astype(int)).mean()
                                 for fq in fqs.values()])
                 rec = dict(step=step, kl=kl.item(), proxy=float(proxy), cb=float(cbl), csd_per_w=float(hard),

@@ -22,7 +22,8 @@ import numpy as np
 # name pattern -> (family label, color, marker); fixed order = legend order
 FAMILIES = [
     ("Int4 + adder proxy (ours)",        "#1baf7a", "o", r"^(proxy_int4_lam[\d.]+|qat_int4)$"),
-    ("Allowed-value set (Xu et al.)",    "#2a78d6", "s", r"^allowed_k\d+$"),
+    ("Allowed-value set, int8 (Xu et al.)", "#2a78d6", "s", r"^allowed_k\d+$"),
+    ("Allowed-value set, int4",          "#eda100", "P", r"^(allowed4_k\d+|qat_int4)$"),
     ("Int4 + magnitude pruning",         "#eb6834", "D", r"^(qat_int4_prune[\d.]+|qat_int4)$"),
     ("Ternary (threshold sweep)",        "#e87ba4", "v", r"^ternary_ts[\d.]+$"),
 ]
@@ -32,6 +33,8 @@ NO_TRAIN = {"ptq_int4", "csdround_int4"}
 def knob(name: str) -> float:
     """Sweep value encoded in a run name (qat_int4 is the knob=0 end of its sweeps)."""
     m = re.search(r"(lam|prune|ts|k)([\d.]+)$", name)
+    if name == "qat_int4":
+        return 0.0
     return float(m.group(2)) if m else 0.0
 
 
@@ -127,7 +130,7 @@ def plot(data, fam_runs, out, seeds):
                                                            "WikiText-2 test (other domain)")):
         for lab, color, marker, _ in FAMILIES:
             pts = []
-            for n in sorted(fam_runs[lab], key=knob):
+            for n in sorted(fam_runs[lab], key=lambda n: 7.0 if (n == "qat_int4" and "int4" in lab and "Allowed" in lab) else knob(n)):
                 per = data[n]
                 x = np.array([v[metric] for v in per.values()]); y = np.array([v["gates"] for v in per.values()])
                 pts.append((x.mean(), y.mean(), x.std(ddof=1) if len(x) > 1 else 0, y.std(ddof=1) if len(y) > 1 else 0))
@@ -151,7 +154,7 @@ def plot(data, fam_runs, out, seeds):
     axes[0].set_ylabel("Logic cells per weight, Yosys (lower is better)", color=ink)
     fig.suptitle(f"Gates per weight vs accuracy, mean ± sd over {len(seeds)} seed(s)", color=ink, x=0.01, ha="left")
     h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, fontsize=9, loc="lower center", ncol=4)
+    fig.legend(h, l, frameon=False, fontsize=9, loc="lower center", ncol=5)
     fig.tight_layout(rect=(0, 0.07, 1, 0.96))
     fig.savefig(out / "gates_vs_ppl_seeds.png", dpi=160)
     print(f"plot -> {out / 'gates_vs_ppl_seeds.png'}")

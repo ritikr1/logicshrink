@@ -56,7 +56,7 @@ class FakeQuantLinear(nn.Module):
     def int_weight(self) -> torch.Tensor:
         z = self.weight / self.scale
         if self.allowed is not None:   # nearest allowed level
-            q = self.allowed[torch.bucketize(z.contiguous(), self.allowed_mid)]
+            q = self.allowed[(z.unsqueeze(-1) - self.allowed).abs().argmin(-1)]   # nearest level; ~25x faster than bucketize on MPS
         else:
             q = torch.round(z).clamp(-self.L, self.L)
         return q * self.mask

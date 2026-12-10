@@ -21,8 +21,8 @@ The MLPs of blocks 2, 6 and 10 (`c_fc` 768→3072 and `c_proj` 3072→768 each, 
 
 Four methods are compared, each swept along one knob:
 
-- **Int4 + adder proxy (ours):** int4 fine-tune with λ × expected CSD digits per weight, λ ∈ {0, 0.3, 1, 3, 10}.
-- **Allowed-value set** (the approach of Xu et al. 2024 and Armeniakos et al. 2023): weights restricted to 0 and the k cheapest ±int8 constants by synthesised multiplier area ([`const_area_int8.json`](results/const_area_int8.json)), k ∈ {7, 15, 31}.
+- **Int4 + adder proxy (ours):** int4 fine-tune with λ × expected CSD digits per weight, λ ∈ {0, 0.3, 1, 3, 10, 30, 100}.
+- **Allowed-value set** (the approach of Xu et al. 2024 and Armeniakos et al. 2023): weights restricted to 0 and the k cheapest ± constants by synthesised multiplier area ([`const_area_int8.json`](results/const_area_int8.json)). Run with int8 constants (k ∈ {7, 15, 31}) and with int4 constants (k ∈ {3, 5, 6}; k=3 is {0, ±1, ±2, ±4}, and k=7 is plain int4).
 - **Int4 + magnitude pruning:** 30–85% of weights set to zero.
 - **Ternary:** {−1, 0, +1} × scale, threshold swept.
 
@@ -30,22 +30,23 @@ Four methods are compared, each swept along one knob:
 
 **Gates per weight at matched C4 perplexity** (mean ± sd over 3 seeds; from [`matched_ppl_c4.csv`](results/v2/matched_ppl_c4.csv)):
 
-| Target C4 perplexity | Adder proxy (ours) | Pruning | Ternary | Allowed-value set |
-|---|---|---|---|---|
-| 36.98 | not reached | not reached | not reached | 71.4 ± 7.0 |
-| 37.75 | **26.0 ± 0.5** | 30.4 ± 0.3 | not reached | beyond sweep |
-| 38.52 | beyond sweep | 25.5 ± 0.3 | 25.6 (1 seed) | beyond sweep |
-| 39.28 | beyond sweep | 20.8 ± 0.2 | **18.7 ± 0.2** | beyond sweep |
+| Target C4 perplexity | Adder proxy (ours) | Pruning | Ternary | Allowed set, int4 | Allowed set, int8 |
+|---|---|---|---|---|---|
+| 37.01 | not reached | 40.3 (1 seed) | not reached | not reached | 68.2 ± 6.2 |
+| 37.48 | **29.7 ± 0.6** | 33.0 ± 0.6 | not reached | 35.5 ± 1.2 | beyond sweep |
+| 37.96 | **23.8 ± 0.4** | 29.1 ± 0.3 | not reached | beyond sweep | beyond sweep |
+| 38.43 | **20.1 ± 0.5** | 26.1 ± 0.3 | not reached | beyond sweep | beyond sweep |
+| 38.90 | **17.7 ± 0.3** | 23.1 ± 0.3 | 22.1 ± 0.8 | beyond sweep | beyond sweep |
 
-"Beyond sweep" means the method's least accurate run is still more accurate than the target, so that point was not measured. For reference: fp32 scores 36.16 on C4, int4 rounding without training 37.59 at 44.1 gates/weight, and int4 fine-tuning 37.25 at 44.4. Per-run means and spreads: [`runs_mean_sd.csv`](results/v2/runs_mean_sd.csv).
+"Beyond sweep" means the method's least accurate run is still more accurate than the target, so that point was not measured. The proxy's last point, λ=100, reaches 39.34 at 15.5 gates/weight; at about the same perplexity ternary needs about 18.3 and pruning about 20.5. For reference: fp32 scores 36.16 on C4, int4 rounding without training 37.59 at 44.1 gates/weight, and int4 fine-tuning 37.25 at 44.4. Per-run means and spreads: [`runs_mean_sd.csv`](results/v2/runs_mean_sd.csv).
 
 **What it shows:**
 
-- **Near int4 accuracy, the adder proxy needs about 15% fewer gates than pruning** (26.0 vs 30.4 at C4 perplexity 37.75). Seed-to-seed spread is under 0.5 gates/weight and under 0.15 perplexity, so the gap is well outside the noise. WikiText-2 shows the same ordering ([`matched_ppl.csv`](results/v2/matched_ppl.csv)).
-- **Ternary cannot reach that accuracy.** Its best run is 38.6.
-- **Lower down, ternary and heavy pruning win.** Below about 38.5 perplexity they reach fewer gates than any proxy run so far. The proxy sweep stops at λ=10 (37.9); larger λ is untested.
-- **The allowed-value set is the most accurate but the most expensive.** Its int8 constants need wider adders, so even k=7 (only powers of two) costs 50 gates/weight. An int4 allowed-value set would be a fairer comparison and is not yet run.
+- **The adder proxy needs the fewest gates at every accuracy it covers.** Compared with pruning it saves 10% at C4 perplexity 37.5, rising to 23% at 38.9. Compared with ternary it saves 20% at 38.9, and ternary cannot reach the higher-accuracy targets at all. Seed-to-seed spread is under 0.6 gates/weight and under 0.15 perplexity, so the gaps are well outside the noise.
+- **It beats the allowed-value set at the same bit width.** With int4 constants, the allowed set's cheapest option (powers of two only) reaches 37.81 at 28.8 gates/weight; the proxy reaches that perplexity at about 25.3. The int8 allowed set is the most accurate method but costs at least 50 gates/weight, because int8 constants need wider adders.
+- **The ordering holds on WikiText-2**, a different domain from the training data ([`matched_ppl.csv`](results/v2/matched_ppl.csv)), with larger error bars.
 - **Fine-tuning on C4 makes WikiText perplexity worse for every method** (int4 rounding 49.6, int4 fine-tune 52.3, fp32 47.25). That is fine for comparing methods, but it shows the fine-tune moves the model toward its training data.
+- **Only the extreme low end is untested.** Ternary at its loosest threshold (40.9, 10.8 gates/weight) and 85% pruning go further down the curve than any proxy run.
 
 ### First experiment (v1): one block, one seed
 
@@ -65,7 +66,7 @@ Each adder costs about **50 cells**. On matrices built to share, sharing cut add
 ## Limitations
 
 - **Three seeds, three blocks, one model.** The seed spread is small, but this is still GPT-2 small, and only 3 of its 12 MLPs are quantised.
-- **Narrow win.** The proxy beats pruning only near int4 accuracy. Larger λ and an int4 allowed-value set are still needed to compare across the whole range.
+- **Range covered.** The comparison spans C4 perplexity 37.0–39.4 (fp32 is 36.2). Above about 39.4, only ternary and heavy pruning were run.
 - **Gate count is not chip area.** No place-and-route was done, so wiring, fan-out of shared sums, timing (outputs are deep combinational adder trees with no pipelining) and power are all unmeasured.
 - **Light logic optimisation.** ABC runs a plain `strash; map`. Its default optimisation script took more than 30 minutes per 32×32 tile. The counts are good for comparing runs but are not the best achievable.
 - **Tiles, not the model.** Synthesis covers sampled 64×64 tiles. Sharing within a tile is limited by its 64 rows.
@@ -74,10 +75,9 @@ Each adder costs about **50 cells**. On matrices built to share, sharing cut add
 
 ## Next steps
 
-1. Extend the proxy sweep to λ = 30 and 100, and add an int4 allowed-value-set baseline.
-2. Synthesise ternary with 4-wide sharing, and combine it with the adder proxy.
-3. Switch to an edge-sized model (e.g. keyword spotting) and synthesise the whole model.
-4. Run place-and-route on real PDKs (OpenLane + SkyWater 130) for area, timing and power. Compare against an SRAM + MAC baseline.
+1. Synthesise ternary with 4-wide sharing, and combine it with the adder proxy.
+2. Switch to an edge-sized model (e.g. keyword spotting) and synthesise the whole model.
+3. Run place-and-route on real PDKs (OpenLane + SkyWater 130) for area, timing and power. Compare against an SRAM + MAC baseline.
 
 ## Setup (macOS)
 
@@ -149,7 +149,7 @@ Both use a fixed set of allowed values from a synthesised-area lookup. Neither u
 2. a sharing loss tied to the column blocks the hardware can actually share
 3. both applied to a transformer layer, checked against real synthesis
 
-The restricted-value-set training from the first two papers is included as a baseline (int8 levels only so far).
+The restricted-value-set training from the first two papers is included as a baseline, at both int8 and int4.
 
 ## License
 
